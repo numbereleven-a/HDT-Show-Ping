@@ -11,7 +11,7 @@ namespace ShowPing
 
         public int SettingsSchemaVersion { get; set; }
         public bool ShowServerPing { get; set; } = true;
-        public bool ShowPacketLoss { get; set; } = true;
+        public bool ShowPacketLoss { get; set; }
         public bool OnlyShowFailedChecksWhenDetected { get; set; } = true;
         public bool ShowEndpointIp { get; set; }
         public bool ShowRegion { get; set; } = true;
