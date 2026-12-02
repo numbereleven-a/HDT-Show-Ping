@@ -1,11 +1,13 @@
 # Show Ping
 
-> [!WARNING]
-> **Hearthstone Deck Tracker (HDT) is ending plugin support on November 30, 2026.**
+[**Русская версия**](README.ru.md)
+
+> [!IMPORTANT]
+> **Hearthstone Deck Tracker (HDT) ended official plugin support on November 30, 2026.**
 >
-> Starting on that date, HDT will no longer load installed plugins or allow new plugins to be installed.
+> Because HDT 1.61+ no longer loads plugins on its own, this plugin now works together with **[HDT-Plugin-Loader](https://github.com/numbereleven-a/HDT-Plugin-Loader)** (portable launcher for Windows x64, no admin rights required).
 >
-> [Read HearthSim’s official announcement](https://help.hearthsim.net/en/articles/18470784-what-s-changing-about-plugins-in-hdt)
+> [Download HDT-Plugin-Loader](https://github.com/numbereleven-a/HDT-Plugin-Loader/releases/latest) · [Read HearthSim's official announcement](https://help.hearthsim.net/en/articles/18470784-what-s-changing-about-plugins-in-hdt)
 
 ShowPing is a plugin for [Hearthstone Deck Tracker](https://github.com/HearthSim/Hearthstone-Deck-Tracker) that displays Hearthstone server latency in a separate in-game overlay.
 
@@ -50,7 +52,7 @@ Update checks are manual and only run when the update button in the settings win
 
 Open:
 
-`Options -> Tracker -> Plugins -> Show Ping -> Settings`
+`PLUGINS -> Show Ping` (or `PLUGINS -> Manage Plugins... -> ShowPing -> Settings`)
 
 Available settings:
 
@@ -66,31 +68,20 @@ Available settings:
 - Overlay opacity
 - Check interval
 
-The overlay position can be moved using HDT's overlay unlock/move mode.
+The overlay position can be moved by dragging when unlocked or using HDT's overlay unlock/move mode.
 The settings preview is also movable and cycles through hidden, yellow, and red failed-check states.
 
-## Installation
+## Installation (HDT 1.61+)
 
-Download the latest release from:
+Because official plugin support was removed from Hearthstone Deck Tracker on November 30, 2026, install and run this plugin together with **[HDT-Plugin-Loader](https://github.com/numbereleven-a/HDT-Plugin-Loader)**:
 
-https://github.com/numbereleven-a/HDT-Show-Ping/releases/latest
+1. Download the latest release from:
+   https://github.com/numbereleven-a/HDT-Show-Ping/releases/latest
+2. Extract `ShowPing.dll` into `%appdata%\HearthstoneDeckTracker\Plugins` (create the `Plugins` folder if it does not exist).
+3. Download and extract **[HDT-Plugin-Loader](https://github.com/numbereleven-a/HDT-Plugin-Loader/releases/latest)** into any convenient folder.
+4. Launch HDT via `HDT-Plugin-Loader.exe` and configure **Show Ping** from the **`PLUGINS`** menu in HDT's top bar.
 
-Then install it using one of the standard HDT plugin methods:
-
-### Drag and drop
-
-1. Open `Options -> Tracker -> Plugins`
-2. Drag the downloaded `.zip` or `.dll` into the plugins window
-3. Restart HDT
-4. Enable `Show Ping`
-
-### Manual install
-
-1. Extract the release archive into `%appdata%\Hearthstone Deck Tracker\Plugins`
-2. Restart HDT
-3. Enable `Show Ping` in `Options -> Tracker -> Plugins`
-
-If the plugin does not appear, right click `ShowPing.dll`, open `Properties`, and click `Unblock`.
+If the plugin does not appear, right-click `ShowPing.dll`, open `Properties`, and click `Unblock`.
 
 ## Download
 
