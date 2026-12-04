@@ -72,9 +72,15 @@ namespace ShowPing
             if (settingsWindow != null)
             {
                 suppressSettingsWindowClose = true;
-                settingsWindow.Close();
-                settingsWindow = null;
-                suppressSettingsWindowClose = false;
+                try
+                {
+                    settingsWindow.Close();
+                }
+                finally
+                {
+                    settingsWindow = null;
+                    suppressSettingsWindowClose = false;
+                }
             }
 
             if (sizeChangedHandler != null && sizeChangedCanvas != null)
@@ -92,6 +98,9 @@ namespace ShowPing
                 monitor.Dispose();
                 monitor = null;
             }
+
+            snapshot = NetworkSnapshot.Empty;
+            nextPositionUpdate = DateTime.MinValue;
         }
 
         public void OnButtonPress()
@@ -107,7 +116,6 @@ namespace ShowPing
             if (settings == null)
                 return;
 
-            var committedSettings = settings.Clone();
             var window = new SettingsWindow(
                 settings,
                 Version,
@@ -115,7 +123,6 @@ namespace ShowPing
                 {
                     CopyOverlayPosition(settings, nextSettings);
                     settings = nextSettings;
-                    committedSettings = nextSettings.Clone();
                     ApplySettings(true);
                 },
                 StartPreview,
@@ -128,9 +135,16 @@ namespace ShowPing
                 if (suppressSettingsWindowClose)
                     return;
 
+                if (!window.Accepted)
+                {
+                    if (previewActive)
+                        StopPreview(true);
+                    return;
+                }
+
                 var positionedSettings = settings;
                 StopPreview(false);
-                var selectedSettings = window.Accepted ? window.ResultSettings : committedSettings;
+                var selectedSettings = window.ResultSettings;
                 CopyOverlayPosition(positionedSettings, selectedSettings);
                 settings = selectedSettings;
                 ApplySettings(true);
@@ -185,9 +199,11 @@ namespace ShowPing
             monitor?.ApplySettings(settings);
             if (previewActive)
             {
+                previewSettings = settings.Clone();
+                previewSettings.Normalize();
                 EnsureOverlay(true);
                 placement?.UpdateSettings(settings);
-                if (reflowPosition && !settings.NetworkOverlayManualPosition)
+                if (reflowPosition)
                     overlayPositionInitialized = false;
                 RenderPreview();
                 return;
@@ -255,12 +271,13 @@ namespace ShowPing
             overlay.ApplySettings(settings);
             overlay.SetNetworkState(snapshot, settings);
             overlay.Visibility = Visibility.Visible;
+            overlay.SizeChanged += Overlay_SizeChanged;
             canvas.Children.Add(overlay);
             Panel.SetZIndex(overlay, 1000);
             overlayCanvas = canvas;
             placement = new OverlayPlacementController(overlay, settings, () => SettingsStore.Save(settings), canvas);
             PositionOverlay(false);
-            SchedulePositionReflow(overlay, !settings.NetworkOverlayManualPosition);
+            SchedulePositionReflow(overlay, true);
         }
 
         private void StartPreview(ShowPingSettings nextSettings)
@@ -276,8 +293,7 @@ namespace ShowPing
             placement?.UpdateSettings(settings);
             if (placement != null)
                 placement.ForceMovable = true;
-            if (settings != null && !settings.NetworkOverlayManualPosition)
-                overlayPositionInitialized = false;
+            overlayPositionInitialized = false;
             RenderPreview();
 
             if (previewTimer == null)
@@ -317,9 +333,8 @@ namespace ShowPing
             overlay.ApplySettings(settings);
             overlay.SetNetworkState(snapshot, settings);
             overlay.Visibility = Visibility.Visible;
-            if (!settings.NetworkOverlayManualPosition)
-                overlayPositionInitialized = false;
-            SchedulePositionReflow(overlay, !settings.NetworkOverlayManualPosition);
+            overlayPositionInitialized = false;
+            SchedulePositionReflow(overlay, true);
             PositionOverlay(false);
         }
 
@@ -348,7 +363,7 @@ namespace ShowPing
             if (placement != null)
                 placement.ForceMovable = true;
             PositionOverlay(false);
-            SchedulePositionReflow(overlay, settings == null || !settings.NetworkOverlayManualPosition);
+            SchedulePositionReflow(overlay, true);
         }
 
         private static void CopyOverlayPosition(ShowPingSettings source, ShowPingSettings destination)
@@ -368,6 +383,7 @@ namespace ShowPing
             if (overlay == null)
                 return;
 
+            overlay.SizeChanged -= Overlay_SizeChanged;
             placement?.Dispose();
             placement = null;
             var canvas = overlayCanvas ?? TryGetOverlayCanvas();
@@ -375,6 +391,29 @@ namespace ShowPing
             overlayCanvas = null;
             overlay = null;
             overlayPositionInitialized = false;
+        }
+
+        private void Overlay_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!ReferenceEquals(sender, overlay) || settings == null || placement?.IsMoving == true)
+                return;
+
+            var canvas = overlayCanvas ?? TryGetOverlayCanvas();
+            if (canvas == null || canvas.ActualWidth <= 0 || canvas.ActualHeight <= 0)
+                return;
+
+            if (settings.NetworkOverlayManualPosition)
+            {
+                var savedLeft = settings.NetworkOverlayLeft;
+                var savedTop = settings.NetworkOverlayTop;
+                ClampToCanvas(ref savedLeft, ref savedTop);
+                SetOverlayPosition(savedLeft, savedTop);
+                overlayPositionInitialized = true;
+            }
+            else
+            {
+                placement?.UpdateGrip();
+            }
         }
 
         private void Monitor_SnapshotChanged(NetworkSnapshot nextSnapshot)

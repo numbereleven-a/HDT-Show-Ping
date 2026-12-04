@@ -22,6 +22,9 @@ namespace ShowPing
         private static bool moveModeFieldWarningLogged;
         private ShowPingSettings settings;
         private bool isMoving;
+        private bool hasDragged;
+        private double dragStartLeft;
+        private double dragStartTop;
         private bool lastMoveMode;
         private bool forceMovable;
 
@@ -112,10 +115,16 @@ namespace ShowPing
         private void MoveThumb_DragStarted(object sender, DragStartedEventArgs e)
         {
             isMoving = true;
+            hasDragged = false;
+            dragStartLeft = Canvas.GetLeft(overlay);
+            dragStartTop = Canvas.GetTop(overlay);
         }
 
         private void MoveThumb_DragDelta(object sender, DragDeltaEventArgs e)
         {
+            if (e.HorizontalChange == 0 && e.VerticalChange == 0)
+                return;
+
             var left = Canvas.GetLeft(overlay);
             var top = Canvas.GetTop(overlay);
             if (double.IsNaN(left))
@@ -123,37 +132,63 @@ namespace ShowPing
             if (double.IsNaN(top))
                 top = 0;
 
-            SetPosition(left + e.HorizontalChange, top + e.VerticalChange);
+            if (SetPosition(left + e.HorizontalChange, top + e.VerticalChange))
+                hasDragged = true;
         }
 
         private void MoveThumb_DragCompleted(object sender, DragCompletedEventArgs e)
         {
             isMoving = false;
-            settings.NetworkOverlayLeft = Canvas.GetLeft(overlay);
-            settings.NetworkOverlayTop = Canvas.GetTop(overlay);
+            if (e.Canceled)
+            {
+                if (hasDragged && !double.IsNaN(dragStartLeft) && !double.IsNaN(dragStartTop))
+                    SetPosition(dragStartLeft, dragStartTop);
+                hasDragged = false;
+                return;
+            }
+
+            if (!hasDragged)
+                return;
+
+            hasDragged = false;
+            var finalLeft = Canvas.GetLeft(overlay);
+            var finalTop = Canvas.GetTop(overlay);
+            if (double.IsNaN(finalLeft) || double.IsNaN(finalTop))
+                return;
+
+            settings.NetworkOverlayLeft = finalLeft;
+            settings.NetworkOverlayTop = finalTop;
             settings.NetworkOverlayManualPosition = true;
             saveSettings();
         }
 
-        private void SetPosition(double left, double top)
+        private bool SetPosition(double left, double top)
         {
             if (canvas == null)
-                return;
+                return false;
 
             var canvasWidth = canvas.ActualWidth;
             var canvasHeight = canvas.ActualHeight;
             if (canvasWidth <= 0 || canvasHeight <= 0)
-                return;
+                return false;
 
             var maxLeft = Math.Max(0, canvasWidth - GetElementWidth(overlay));
             var maxTop = Math.Max(0, canvasHeight - GetElementHeight(overlay));
             left = Math.Max(0, Math.Min(maxLeft, left));
             top = Math.Max(0, Math.Min(maxTop, top));
 
+            var previousLeft = Canvas.GetLeft(overlay);
+            var previousTop = Canvas.GetTop(overlay);
+            var changed = double.IsNaN(previousLeft)
+                || double.IsNaN(previousTop)
+                || Math.Abs(left - previousLeft) > 0.01
+                || Math.Abs(top - previousTop) > 0.01;
+
             Canvas.SetLeft(overlay, left);
             Canvas.SetTop(overlay, top);
             Canvas.SetLeft(moveThumb, left);
             Canvas.SetTop(moveThumb, top);
+            return changed;
         }
 
         private static bool IsHdtMoveModeActive()

@@ -4,7 +4,6 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
-using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using Hearthstone_Deck_Tracker.Utility.Logging;
@@ -58,7 +57,6 @@ namespace ShowPing
             MinHeight = 470;
             ResizeMode = ResizeMode.CanResizeWithGrip;
             ShowInTaskbar = false;
-            PreviewKeyDown += SettingsWindow_PreviewKeyDown;
             SetSafeOwner();
 
             var root = new Grid
@@ -176,7 +174,7 @@ namespace ShowPing
             applyButton.Click += ApplyButton_Click;
             var okButton = new Button { Content = "OK", Width = 78, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
             okButton.Click += OkButton_Click;
-            var cancelButton = new Button { Content = "Cancel", Width = 78, Height = 28 };
+            var cancelButton = new Button { Content = "Cancel", Width = 78, Height = 28, IsCancel = true };
             cancelButton.Click += CancelButton_Click;
             buttons.Children.Add(applyButton);
             buttons.Children.Add(okButton);
@@ -489,8 +487,6 @@ namespace ShowPing
         {
             ReadSettingsFromUi();
             applySettings(ResultSettings.Clone());
-            if (previewActive)
-                previewSettings(ResultSettings.Clone());
             statusTextBlock.Text = "Settings applied.";
         }
 
@@ -603,15 +599,6 @@ namespace ShowPing
 
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
-            Close();
-        }
-
-        private void SettingsWindow_PreviewKeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key != Key.Escape)
-                return;
-
-            e.Handled = true;
             Close();
         }
 

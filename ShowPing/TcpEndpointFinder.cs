@@ -14,18 +14,13 @@ namespace ShowPing
         private const ushort PreferredGamePort = 1119;
         private static readonly TimeSpan ErrorLogInterval = TimeSpan.FromMinutes(2);
         private static readonly object LogSync = new object();
+        private static DateTime nextInfoLogUtc = DateTime.MinValue;
         private static DateTime nextErrorLogUtc = DateTime.MinValue;
         private volatile bool isAvailable = true;
 
         public bool IsAvailable => isAvailable;
-        public string LastError { get; private set; }
 
         public bool TryFindCurrentEndpoint(HashSet<uint> pids, out string address, out ushort port)
-        {
-            return TryFindCurrentEndpoint(pids, null, 0, out address, out port);
-        }
-
-        public bool TryFindCurrentEndpoint(HashSet<uint> pids, string preferredAddress, ushort preferredPort, out string address, out ushort port)
         {
             address = null;
             port = 0;
@@ -37,17 +32,13 @@ namespace ShowPing
                 .Where(x => pids.Contains(x.OwningProcess))
                 .ToList();
 
-            var ipv4Connections = connections
-                .Where(x => x.Address.AddressFamily == AddressFamily.InterNetwork)
-                .ToList();
-
-            var filteredConnections = ipv4Connections
+            var filteredConnections = connections
                 .Where(x => IsUsefulRemoteAddress(x.Address))
                 .ToList();
 
             EndpointCandidate selected;
-            if (!TrySelectEndpoint(filteredConnections, preferredAddress, preferredPort, out selected)
-                && !TrySelectEndpoint(ipv4Connections, preferredAddress, preferredPort, out selected))
+            if (!TrySelectEndpoint(filteredConnections, out selected)
+                && !TrySelectEndpoint(connections, out selected))
                 return false;
 
             address = selected.Address.ToString();
@@ -57,25 +48,17 @@ namespace ShowPing
 
         private static bool TrySelectEndpoint(
             List<EndpointCandidate> connections,
-            string preferredAddress,
-            ushort preferredPort,
             out EndpointCandidate selected)
         {
             selected = null;
             if (connections.Count == 0)
                 return false;
 
-            selected = connections.FirstOrDefault(x => MatchesPreferredEndpoint(x, preferredAddress, preferredPort));
-            if (selected != null)
-                return true;
-
-            if (!string.IsNullOrWhiteSpace(preferredAddress) && preferredPort != 0)
-                return false;
-
             var candidates = connections
                 .Where(x => KnownGamePorts.Contains(x.Port))
                 .OrderBy(x => x.Port == PreferredGamePort ? 0 : 1)
                 .ThenByDescending(x => x.Port)
+                .ThenBy(x => x.Address.ToString(), StringComparer.Ordinal)
                 .ToList();
 
             if (candidates.Count == 0)
@@ -86,22 +69,6 @@ namespace ShowPing
                 LogInfoThrottled("ShowPing endpoint multiple candidates, selected fallback: " + FormatCandidates(candidates));
 
             return true;
-        }
-
-        private static bool MatchesPreferredEndpoint(EndpointCandidate candidate, string preferredAddress, ushort preferredPort)
-        {
-            if (string.IsNullOrWhiteSpace(preferredAddress) || preferredPort == 0 || candidate.Port != preferredPort)
-                return false;
-
-            IPAddress preferred;
-            if (!IPAddress.TryParse(preferredAddress.Trim('[', ']'), out preferred))
-                return false;
-            if (preferred.IsIPv4MappedToIPv6)
-                preferred = preferred.MapToIPv4();
-            if (preferred.AddressFamily != AddressFamily.InterNetwork)
-                return false;
-
-            return candidate.Address.Equals(preferred);
         }
 
         private List<EndpointCandidate> GetTcpConnections()
@@ -160,7 +127,6 @@ namespace ShowPing
 
                 var wasUnavailable = !isAvailable;
                 isAvailable = true;
-                LastError = null;
                 if (skippedRows > 0)
                     LogInfoThrottled("ShowPing TCP endpoint rows skipped: " + skippedRows);
                 if (wasUnavailable)
@@ -169,14 +135,12 @@ namespace ShowPing
             catch (ManagementException ex)
             {
                 isAvailable = false;
-                LastError = ex.Message;
-                LogInfoThrottled("ShowPing TCP endpoint query unavailable: " + ex.Message);
+                LogErrorThrottled("ShowPing TCP endpoint query unavailable: " + ex.Message);
             }
             catch (Exception ex)
             {
                 isAvailable = false;
-                LastError = ex.Message;
-                LogInfoThrottled("ShowPing TCP endpoint query failed: " + ex.Message);
+                LogErrorThrottled("ShowPing TCP endpoint query failed: " + ex.Message);
             }
 
             return candidates;
@@ -184,11 +148,6 @@ namespace ShowPing
 
         private static bool IsUsefulRemoteAddress(IPAddress address)
         {
-            if (address.IsIPv4MappedToIPv6)
-                address = address.MapToIPv4();
-            if (address.AddressFamily != AddressFamily.InterNetwork)
-                return false;
-
             if (IPAddress.IsLoopback(address))
                 return false;
             if (IPAddress.Any.Equals(address))
@@ -231,12 +190,22 @@ namespace ShowPing
 
         private static void LogInfoThrottled(string message)
         {
+            LogThrottled(ref nextInfoLogUtc, message);
+        }
+
+        private static void LogErrorThrottled(string message)
+        {
+            LogThrottled(ref nextErrorLogUtc, message);
+        }
+
+        private static void LogThrottled(ref DateTime nextLogUtc, string message)
+        {
             lock (LogSync)
             {
-                if (DateTime.UtcNow < nextErrorLogUtc)
+                if (DateTime.UtcNow < nextLogUtc)
                     return;
 
-                nextErrorLogUtc = DateTime.UtcNow.Add(ErrorLogInterval);
+                nextLogUtc = DateTime.UtcNow.Add(ErrorLogInterval);
             }
 
             Log.Info(message);

@@ -11,7 +11,6 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Hearthstone_Deck_Tracker.API;
 using Hearthstone_Deck_Tracker.Enums;
-using Hearthstone_Deck_Tracker.Enums.Hearthstone;
 using Hearthstone_Deck_Tracker.Utility.Logging;
 
 namespace ShowPing
@@ -22,6 +21,7 @@ namespace ShowPing
         private const int FallbackLookupTimeoutMilliseconds = 1200;
         private const int PacketLossSampleSize = 10;
         private static readonly TimeSpan FallbackRefreshInterval = TimeSpan.FromSeconds(60);
+        private static readonly TimeSpan FallbackEmptyRetryInterval = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan FallbackFailureCooldown = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan ErrorLogInterval = TimeSpan.FromMinutes(2);
 
@@ -30,7 +30,7 @@ namespace ShowPing
         private readonly Queue<bool> pingHistory = new Queue<bool>();
         private readonly object sync = new object();
         private readonly object logSync = new object();
-        private CancellationTokenSource refreshCancellation = new CancellationTokenSource();
+        private CancellationTokenSource activeRefreshCancellation;
         private int pingInProgress;
         private volatile bool disposed;
         private int settingsVersion;
@@ -86,12 +86,12 @@ namespace ShowPing
                 CancellationTokenSource cancellation;
                 lock (sync)
                 {
-                    cancellation = ReplaceRefreshCancellationLocked(true);
+                    cancellation = TakeActiveRefreshCancellationLocked();
                     pingHistory.Clear();
                     lastEndpointKey = null;
                     ClearFallbackEndpointLocked();
                 }
-                CancelAndDispose(cancellation);
+                CancelIgnoringDisposed(cancellation);
                 Publish(NetworkSnapshot.Empty);
             }
         }
@@ -104,10 +104,10 @@ namespace ShowPing
             CancellationTokenSource cancellation;
             lock (sync)
             {
-                cancellation = ReplaceRefreshCancellationLocked(false);
+                cancellation = TakeActiveRefreshCancellationLocked();
                 ClearFallbackEndpointLocked();
             }
-            CancelAndDispose(cancellation);
+            CancelIgnoringDisposed(cancellation);
         }
 
         private void Timer_Tick(object sender, EventArgs e)
@@ -117,23 +117,23 @@ namespace ShowPing
 
         private async Task RefreshAsync()
         {
-            int version;
-            bool enabled;
-            CancellationToken token;
-            lock (sync)
-            {
-                if (disposed || refreshCancellation == null)
-                    return;
-                version = settingsVersion;
-                enabled = settings.ShowServerPing;
-                token = refreshCancellation.Token;
-            }
-
-            if (!enabled || disposed || Interlocked.CompareExchange(ref pingInProgress, 1, 0) != 0)
+            if (disposed || Interlocked.CompareExchange(ref pingInProgress, 1, 0) != 0)
                 return;
 
+            CancellationTokenSource runCancellation = null;
+            var version = 0;
             try
             {
+                lock (sync)
+                {
+                    if (disposed || !settings.ShowServerPing)
+                        return;
+                    version = settingsVersion;
+                    runCancellation = new CancellationTokenSource();
+                    activeRefreshCancellation = runCancellation;
+                }
+
+                var token = runCancellation.Token;
                 var hasActiveGame = HasActiveGame();
                 var snapshot = await BuildSnapshotAsync(hasActiveGame, token).ConfigureAwait(false);
 
@@ -156,10 +156,19 @@ namespace ShowPing
                     if (disposed || version != settingsVersion || !settings.ShowServerPing)
                         return;
                 }
-                Publish(NetworkSnapshot.Unavailable("error", GetFailurePercent(), null, 0, null));
+                Publish(NetworkSnapshot.Unavailable("error", GetRecordedFailurePercent(), null, 0, null));
             }
             finally
             {
+                if (runCancellation != null)
+                {
+                    lock (sync)
+                    {
+                        if (ReferenceEquals(activeRefreshCancellation, runCancellation))
+                            activeRefreshCancellation = null;
+                    }
+                    runCancellation.Dispose();
+                }
                 Interlocked.Exchange(ref pingInProgress, 0);
             }
         }
@@ -202,7 +211,7 @@ namespace ShowPing
                 RecordPingResult(false);
             }
 
-            return NetworkSnapshot.Unavailable(probe.Status, GetFailurePercent(), endpoint.Address, endpoint.Port, probe.RemoteAddress);
+            return NetworkSnapshot.Unavailable(probe.Status, GetRecordedFailurePercent(), endpoint.Address, endpoint.Port, probe.RemoteAddress);
         }
 
         private async Task<Endpoint> GetCurrentEndpointAsync(CancellationToken token)
@@ -275,10 +284,16 @@ namespace ShowPing
                     fallbackLookupTask = null;
                     fallbackLookupBlockedUntilUtc = DateTime.MinValue;
                     cachedFallbackEndpoint = tcpEndpointFinder.IsAvailable ? found : null;
-                    nextFallbackRefreshUtc = DateTime.UtcNow.Add(
-                        cachedFallbackEndpoint != null ? FallbackRefreshInterval : FallbackFailureCooldown);
                     if (!tcpEndpointFinder.IsAvailable)
-                        fallbackLookupBlockedUntilUtc = DateTime.UtcNow.Add(FallbackFailureCooldown);
+                    {
+                        nextFallbackRefreshUtc = DateTime.UtcNow.Add(FallbackFailureCooldown);
+                        fallbackLookupBlockedUntilUtc = nextFallbackRefreshUtc;
+                    }
+                    else
+                    {
+                        nextFallbackRefreshUtc = DateTime.UtcNow.Add(
+                            cachedFallbackEndpoint != null ? FallbackRefreshInterval : FallbackEmptyRetryInterval);
+                    }
 
                     return cachedFallbackEndpoint;
                 }
@@ -413,37 +428,37 @@ namespace ShowPing
             using (token.Register(client.Close))
             using (var cts = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                var started = Stopwatch.GetTimestamp();
-                long completedAt = 0;
-                var rawConnectTask = client.ConnectAsync(ip, port);
-                var connectTask = rawConnectTask.ContinueWith(
-                    task =>
-                    {
-                        completedAt = Stopwatch.GetTimestamp();
-                        task.GetAwaiter().GetResult();
-                    },
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-                var timeoutTask = Task.Delay(TimeoutMilliseconds, cts.Token);
-                var completed = await Task.WhenAny(connectTask, timeoutTask).ConfigureAwait(false);
-                if (token.IsCancellationRequested)
-                {
-                    client.Close();
-                    ObserveFault(connectTask);
-                    return ProbeResult.InternalError("cancelled");
-                }
-
-                if (completed != connectTask)
-                {
-                    client.Close();
-                    ObserveFault(connectTask);
-                    return ProbeResult.NetworkFailure("timeout");
-                }
-
-                cts.Cancel();
                 try
                 {
+                    var started = Stopwatch.GetTimestamp();
+                    long completedAt = 0;
+                    var rawConnectTask = client.ConnectAsync(ip, port);
+                    var connectTask = rawConnectTask.ContinueWith(
+                        task =>
+                        {
+                            completedAt = Stopwatch.GetTimestamp();
+                            task.GetAwaiter().GetResult();
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                    var timeoutTask = Task.Delay(TimeoutMilliseconds, cts.Token);
+                    var completed = await Task.WhenAny(connectTask, timeoutTask).ConfigureAwait(false);
+                    if (token.IsCancellationRequested)
+                    {
+                        client.Close();
+                        ObserveFault(connectTask);
+                        return ProbeResult.InternalError("cancelled");
+                    }
+
+                    if (completed != connectTask)
+                    {
+                        client.Close();
+                        ObserveFault(connectTask);
+                        return ProbeResult.NetworkFailure("timeout");
+                    }
+
+                    cts.Cancel();
                     await connectTask.ConfigureAwait(false);
                     var remoteEndPoint = client.Client.RemoteEndPoint as IPEndPoint;
                     var remoteAddress = remoteEndPoint?.Address;
@@ -460,11 +475,15 @@ namespace ShowPing
                 }
                 catch (SocketException ex)
                 {
-                    return ProbeResult.NetworkFailure(SocketStatus.Format(ex.SocketErrorCode));
+                    return token.IsCancellationRequested
+                        ? ProbeResult.InternalError("cancelled")
+                        : ProbeResult.NetworkFailure(SocketStatus.Format(ex.SocketErrorCode));
                 }
                 catch
                 {
-                    return ProbeResult.InternalError("error");
+                    return token.IsCancellationRequested
+                        ? ProbeResult.InternalError("cancelled")
+                        : ProbeResult.InternalError("error");
                 }
             }
         }
@@ -504,14 +523,14 @@ namespace ShowPing
             }
         }
 
-        private CancellationTokenSource ReplaceRefreshCancellationLocked(bool replace)
+        private CancellationTokenSource TakeActiveRefreshCancellationLocked()
         {
-            var previous = refreshCancellation;
-            refreshCancellation = replace ? new CancellationTokenSource() : null;
+            var previous = activeRefreshCancellation;
+            activeRefreshCancellation = null;
             return previous;
         }
 
-        private static void CancelAndDispose(CancellationTokenSource cancellation)
+        private static void CancelIgnoringDisposed(CancellationTokenSource cancellation)
         {
             if (cancellation == null)
                 return;
@@ -520,9 +539,8 @@ namespace ShowPing
             {
                 cancellation.Cancel();
             }
-            finally
+            catch (ObjectDisposedException)
             {
-                cancellation.Dispose();
             }
         }
 
@@ -670,9 +688,10 @@ namespace ShowPing
 
         public static NetworkSnapshot Unavailable(string status, int failedPercent, string address, ushort port, string endpointIp)
         {
+            var lossValue = failedPercent < 0 ? "--" : failedPercent + "%";
             return new NetworkSnapshot(
                 "\u2014",
-                failedPercent + "%",
+                lossValue,
                 failedPercent,
                 Brushes.Red,
                 FormatEndpoint(address, port),
