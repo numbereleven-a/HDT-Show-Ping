@@ -87,3 +87,18 @@ If the plugin does not appear, right-click `ShowPing.dll`, open `Properties`, an
 
 [![GitHub Latest](https://img.shields.io/github/v/release/numbereleven-a/HDT-Show-Ping)](https://github.com/numbereleven-a/HDT-Show-Ping/releases/latest)
 [![GitHub Downloads](https://img.shields.io/github/downloads/numbereleven-a/HDT-Show-Ping/total)](https://github.com/numbereleven-a/HDT-Show-Ping/releases)
+
+## ☕ Support development
+
+If you find this project useful, you can support its continued development.
+
+- **Boosty** — [boosty.to/numbereleven](https://boosty.to/numbereleven)
+- **Telegram Wallet** — USDT on the TON network
+
+![TON wallet QR code](.github/assets/TON.png)
+
+~~~
+UQCPR4mSZ_FgQ54Ng-0pHg8ZuBA3OtPQFccw9CKCyFGWBPFU
+~~~
+
+Thank you for your support!
