@@ -25,7 +25,10 @@ namespace ShowPing
         private static readonly TimeSpan FallbackFailureCooldown = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan ErrorLogInterval = TimeSpan.FromMinutes(2);
 
-        private readonly TcpEndpointFinder tcpEndpointFinder = new TcpEndpointFinder();
+        // Allow one replacement for a stuck WMI call, even across plugin reloads.
+        private static readonly SemaphoreSlim LookupSlots = new SemaphoreSlim(2, 2);
+        private TcpEndpointFinder tcpEndpointFinder = new TcpEndpointFinder();
+        private object currentMatch;
         private readonly DispatcherTimer timer = new DispatcherTimer();
         private readonly Queue<bool> pingHistory = new Queue<bool>();
         private readonly object sync = new object();
@@ -69,7 +72,7 @@ namespace ShowPing
             {
                 settings = nextSettings.Clone();
                 timer.Interval = GetTimerInterval(settings);
-                enabled = settings.ShowServerPing;
+                enabled = settings.HasDisplayData;
                 if (!enabled)
                     settingsVersion++;
             }
@@ -126,7 +129,7 @@ namespace ShowPing
             {
                 lock (sync)
                 {
-                    if (disposed || !settings.ShowServerPing)
+                    if (disposed || !settings.HasDisplayData)
                         return;
                     version = settingsVersion;
                     runCancellation = new CancellationTokenSource();
@@ -134,12 +137,31 @@ namespace ShowPing
                 }
 
                 var token = runCancellation.Token;
-                var hasActiveGame = HasActiveGame();
-                var snapshot = await BuildSnapshotAsync(hasActiveGame, token).ConfigureAwait(false);
+                var match = Core.Game?.CurrentGameStats;
+                var active = HasActiveGame();
+                lock (sync)
+                {
+                    if (!active || !ReferenceEquals(match, currentMatch))
+                    {
+                        currentMatch = active ? match : null;
+                        pingHistory.Clear();
+                        lastEndpointKey = null;
+                        ClearFallbackEndpointLocked();
+                    }
+                }
+
+                // Resume on the HDT dispatcher before checking the match again.
+                var options = settings;
+                var snapshot = active && (options.NeedsProbe || options.ShowEndpointIp)
+                    ? await BuildSnapshotAsync(options.NeedsProbe, token)
+                    : NetworkSnapshot.Empty;
+                token.ThrowIfCancellationRequested();
+                if (active && (!ReferenceEquals(match, Core.Game?.CurrentGameStats) || !HasActiveGame()))
+                    snapshot = NetworkSnapshot.Empty;
 
                 lock (sync)
                 {
-                    if (disposed || version != settingsVersion || !settings.ShowServerPing)
+                    if (disposed || version != settingsVersion || !settings.HasDisplayData)
                         return;
                 }
 
@@ -153,7 +175,7 @@ namespace ShowPing
                 LogCheckErrorThrottled("ShowPing check error:\n" + ex);
                 lock (sync)
                 {
-                    if (disposed || version != settingsVersion || !settings.ShowServerPing)
+                    if (disposed || version != settingsVersion || !settings.HasDisplayData)
                         return;
                 }
                 Publish(NetworkSnapshot.Unavailable("error", GetRecordedFailurePercent(), null, 0, null));
@@ -173,19 +195,8 @@ namespace ShowPing
             }
         }
 
-        private async Task<NetworkSnapshot> BuildSnapshotAsync(bool hasActiveGame, CancellationToken token)
+        private async Task<NetworkSnapshot> BuildSnapshotAsync(bool needsProbe, CancellationToken token)
         {
-            if (!hasActiveGame)
-            {
-                lock (sync)
-                {
-                    pingHistory.Clear();
-                    lastEndpointKey = null;
-                    ClearFallbackEndpointLocked();
-                }
-                return NetworkSnapshot.Empty;
-            }
-
             token.ThrowIfCancellationRequested();
             var endpoint = await GetCurrentEndpointAsync(token).ConfigureAwait(false);
             if (endpoint == null)
@@ -197,6 +208,8 @@ namespace ShowPing
             }
 
             ResetHistoryIfEndpointChanged(endpoint.Address, endpoint.Port);
+            if (!needsProbe)
+                return NetworkSnapshot.AddressOnly(endpoint);
 
             var probe = await MeasureTcpConnectAsync(endpoint.Address, endpoint.Port, token).ConfigureAwait(false);
             if (probe.Success)
@@ -239,6 +252,10 @@ namespace ShowPing
                 // A successful probe does not prove that an expired endpoint still belongs to the game.
                 cachedFallbackEndpoint = null;
 
+                if (fallbackLookupTask != null && now >= fallbackLookupBlockedUntilUtc
+                    && fallbackLookupBlockedUntilUtc != DateTime.MinValue)
+                    ClearFallbackEndpointLocked();
+
                 if (fallbackLookupTask != null)
                 {
                     lookup = fallbackLookupTask;
@@ -250,7 +267,15 @@ namespace ShowPing
                     if (now < fallbackLookupBlockedUntilUtc)
                         return cachedFallbackEndpoint;
 
-                    lookup = Task.Run(FindFallbackEndpoint, CancellationToken.None);
+                    if (!LookupSlots.Wait(0))
+                        return null;
+                    var finder = new TcpEndpointFinder();
+                    tcpEndpointFinder = finder;
+                    lookup = Task.Run(() =>
+                    {
+                        try { return FindFallbackEndpoint(finder); }
+                        finally { LookupSlots.Release(); }
+                    });
                     fallbackLookupTask = lookup;
                 }
             }
@@ -319,12 +344,12 @@ namespace ShowPing
             }
         }
 
-        private Endpoint FindFallbackEndpoint()
+        private static Endpoint FindFallbackEndpoint(TcpEndpointFinder finder)
         {
             var pids = GetHearthstonePids();
             string address;
             ushort port;
-            if (tcpEndpointFinder.TryFindCurrentEndpoint(pids, out address, out port))
+            if (finder.TryFindCurrentEndpoint(pids, out address, out port))
                 return new Endpoint(address, port);
 
             return null;
@@ -678,6 +703,12 @@ namespace ShowPing
         private static string FormatPingValue(long milliseconds)
         {
             return Math.Min(milliseconds, 999) + " ms";
+        }
+
+        public static NetworkSnapshot AddressOnly(Endpoint endpoint)
+        {
+            var address = FormatEndpoint(endpoint.Address, endpoint.Port);
+            return new NetworkSnapshot("--", "--", -1, Brushes.White, address, address, false, null);
         }
 
         public static NetworkSnapshot NoTarget(string reason, int failedPercent = -1)

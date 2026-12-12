@@ -15,6 +15,8 @@ namespace ShowPing
         public bool OnlyShowFailedChecksWhenDetected { get; set; } = true;
         public bool ShowEndpointIp { get; set; }
         public bool ShowRegion { get; set; } = true;
+        internal bool NeedsProbe => ShowServerPing || ShowPacketLoss;
+        internal bool HasDisplayData => NeedsProbe || ShowEndpointIp || ShowRegion;
         public bool CompactMode { get; set; } = true;
         public bool PinNetworkOverlayPosition { get; set; } = true;
         public bool NetworkOverlayManualPosition { get; set; }

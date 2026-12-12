@@ -95,8 +95,8 @@ namespace ShowPing
 
             Width = double.NaN;
             Height = double.NaN;
-            MinWidth = GetMinWidth(settings) * scale;
-            MinHeight = GetMinHeight(settings) * scale;
+            MinWidth = settings.ShowServerPing ? GetMinWidth(settings) * scale : 0;
+            MinHeight = settings.ShowServerPing ? GetMinHeight(settings) * scale : 0;
             ReservedPlacementWidth = GetReservedPlacementWidth(settings, scale, fontWeight);
             ReservedPlacementHeight = GetReservedPlacementHeight(settings, scale);
 
@@ -112,15 +112,21 @@ namespace ShowPing
             var showLoss = settings.ShowPacketLoss
                 && (!settings.OnlyShowFailedChecksWhenDetected || snapshot.FailurePercent > 0);
 
+            Visibility = settings.ShowServerPing || showLoss || regionText != null || endpointText != null
+                ? Visibility.Visible : Visibility.Collapsed;
+            pingLabelTextBlock.Visibility = pingValueTextBlock.Visibility =
+                settings.ShowServerPing ? Visibility.Visible : Visibility.Collapsed;
             pingValueTextBlock.Text = snapshot.PingValue;
             pingLabelTextBlock.Foreground = snapshot.Brush;
             pingValueTextBlock.Foreground = snapshot.Brush;
-            compactRegionTextBlock.Text = settings.CompactMode && regionText != null ? " \u00b7 " + regionText : "";
+            const string separator = " \u00b7 ";
+            compactRegionTextBlock.Text = (settings.ShowServerPing ? separator : "") + regionText;
             compactRegionTextBlock.Foreground = snapshot.Brush;
             compactRegionTextBlock.Visibility = settings.CompactMode && regionText != null
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            compactLossTextBlock.Text = " \u00b7 FAIL " + snapshot.LossValue;
+            compactLossTextBlock.Text = (settings.ShowServerPing || regionText != null ? separator : "")
+                + "FAIL " + snapshot.LossValue;
             compactLossTextBlock.Foreground = GetFailureBrush(snapshot.FailurePercent);
             compactLossTextBlock.Visibility = settings.CompactMode && showLoss
                 ? Visibility.Visible
@@ -199,7 +205,8 @@ namespace ShowPing
 
         private static double GetReservedPlacementHeight(ShowPingSettings settings, double scale)
         {
-            var lines = 1;
+            var hasFirstLine = settings.ShowServerPing || (settings.CompactMode && (settings.ShowRegion || settings.ShowPacketLoss));
+            var lines = hasFirstLine ? 1 : 0;
             if (!settings.CompactMode && settings.ShowRegion)
                 lines++;
             if (!settings.CompactMode && settings.ShowPacketLoss)
@@ -217,16 +224,16 @@ namespace ShowPing
             double width;
             if (settings.CompactMode)
             {
-                var primaryText = "PING 999 ms";
+                var primaryText = settings.ShowServerPing ? "PING 999 ms" : "";
                 if (settings.ShowRegion)
-                    primaryText += " \u00b7 CHINA";
+                    primaryText += (primaryText.Length > 0 ? " \u00b7 " : "") + "CHINA";
                 if (settings.ShowPacketLoss)
-                    primaryText += " \u00b7 FAIL 100%";
+                    primaryText += (primaryText.Length > 0 ? " \u00b7 " : "") + "FAIL 100%";
                 width = MeasureTextWidth(primaryText, 13 * scale, fontWeight);
             }
             else
             {
-                width = MeasureTextWidth("PING: 999 ms", 13 * scale, fontWeight);
+                width = settings.ShowServerPing ? MeasureTextWidth("PING: 999 ms", 13 * scale, fontWeight) : 0;
                 if (settings.ShowRegion)
                     width = Math.Max(width, MeasureTextWidth("REGION: CHINA", 13 * scale, fontWeight));
                 if (settings.ShowPacketLoss)

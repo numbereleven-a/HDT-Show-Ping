@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Hearthstone_Deck_Tracker.Utility.Logging;
 
 namespace ShowPing
@@ -128,14 +129,13 @@ namespace ShowPing
             {
                 Margin = new Thickness(0, 10, 0, 0)
             };
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(290) });
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Grid.SetRow(footer, 1);
 
-            var versionPanel = new StackPanel
+            var versionPanel = new DockPanel
             {
-                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(versionPanel, 0);
@@ -157,8 +157,7 @@ namespace ShowPing
                 FontSize = 11,
                 Foreground = Brushes.Gray,
                 VerticalAlignment = VerticalAlignment.Center,
-                Width = 255,
-                TextTrimming = TextTrimming.CharacterEllipsis
+                TextWrapping = TextWrapping.Wrap
             };
             versionPanel.Children.Add(updateCheckButton);
             versionPanel.Children.Add(versionTextBlock);
@@ -168,7 +167,34 @@ namespace ShowPing
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Right
             };
-            Grid.SetColumn(buttons, 2);
+            Grid.SetColumn(buttons, 1);
+
+            var donateLabel = new StackPanel { Orientation = Orientation.Horizontal };
+            using (var stream = typeof(SettingsWindow).Assembly.GetManifestResourceStream("Coffee.png"))
+            {
+                var bitmap = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                // Clip the original screenshot to the cup and saucer.
+                var cup = new Image
+                {
+                    Source = new CroppedBitmap(bitmap, new Int32Rect(20, 13, 28, 26)),
+                    Width = 28, Height = 26,
+                    Clip = Geometry.Parse("M7,4 Q7,-2 11,1 Q13,-1 15,1 Q19,-1 21,3 L24,5 C29,6 28,11 25,13 C34,26 -5,30 1,15 L4,12 L4,7 Q4,5 7,4 Z")
+                };
+                RenderOptions.SetBitmapScalingMode(cup, BitmapScalingMode.HighQuality);
+                donateLabel.Children.Add(new Viewbox { Child = cup, Height = 20, Margin = new Thickness(0, 0, 6, 0) });
+            }
+            donateLabel.Children.Add(new TextBlock { Text = "Donate", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            var about = new Button
+            {
+                Content = donateLabel,
+                Padding = new Thickness(5, 0, 5, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                MinWidth = 112,
+                Height = 28,
+                Margin = new Thickness(0, 0, 16, 0)
+            };
+            about.Click += (sender, args) => new AboutWindow(this, installedVersion).ShowDialog();
+            buttons.Children.Add(about);
 
             var applyButton = new Button { Content = "Apply", Width = 78, Height = 28, Margin = new Thickness(0, 0, 8, 0) };
             applyButton.Click += ApplyButton_Click;
@@ -574,11 +600,11 @@ namespace ShowPing
             {
                 ToolTip = "Open the latest release"
             };
-            link.Click += (sender, args) => OpenReleasePage(result.ReleasesUrl);
+            link.Click += (sender, args) => OpenPage(result.ReleasesUrl);
             versionTextBlock.Inlines.Add(link);
         }
 
-        private static void OpenReleasePage(string url)
+        internal static void OpenPage(string url)
         {
             try
             {
@@ -586,7 +612,7 @@ namespace ShowPing
             }
             catch (Exception ex)
             {
-                Log.Info("Show Ping release page could not be opened: " + ex.GetType().Name);
+                Log.Info("Show Ping page could not be opened: " + ex.GetType().Name);
             }
         }
 

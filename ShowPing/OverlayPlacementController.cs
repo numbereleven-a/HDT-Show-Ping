@@ -85,7 +85,8 @@ namespace ShowPing
 
         public void UpdateGrip()
         {
-            var moveMode = forceMovable || !settings.PinNetworkOverlayPosition || IsHdtMoveModeActive();
+            var moveMode = overlay.Visibility == Visibility.Visible
+                && (forceMovable || !settings.PinNetworkOverlayPosition || IsHdtMoveModeActive());
             if (moveMode != lastMoveMode)
             {
                 SetMoveMode(moveMode);

@@ -161,7 +161,7 @@ namespace ShowPing
                     EnsureOverlay(true);
                     RenderPreview();
                 }
-                else if (settings?.ShowServerPing == true)
+                else if (settings?.HasDisplayData == true)
                 {
                     EnsureOverlay(false);
                 }
@@ -209,7 +209,7 @@ namespace ShowPing
                 return;
             }
 
-            if (!settings.ShowServerPing)
+            if (!settings.HasDisplayData)
             {
                 RemoveOverlay();
                 return;
@@ -221,7 +221,6 @@ namespace ShowPing
                 placement?.UpdateSettings(settings);
                 overlay.ApplySettings(settings);
                 overlay.SetNetworkState(snapshot, settings);
-                overlay.Visibility = Visibility.Visible;
                 if (reflowPosition)
                     overlayPositionInitialized = false;
                 SchedulePositionReflow(overlay, reflowPosition);
@@ -250,7 +249,7 @@ namespace ShowPing
 
         private void EnsureOverlay(bool force)
         {
-            if (!force && !settings.ShowServerPing)
+            if (!force && !settings.HasDisplayData)
             {
                 RemoveOverlay();
                 return;
@@ -270,7 +269,7 @@ namespace ShowPing
             overlay = new NetworkOverlayControl();
             overlay.ApplySettings(settings);
             overlay.SetNetworkState(snapshot, settings);
-            overlay.Visibility = Visibility.Visible;
+            overlay.IsVisibleChanged += OverlayVisibilityChanged;
             overlay.SizeChanged += Overlay_SizeChanged;
             canvas.Children.Add(overlay);
             Panel.SetZIndex(overlay, 1000);
@@ -319,7 +318,7 @@ namespace ShowPing
             if (!restoreOverlay || settings == null)
                 return;
 
-            if (!settings.ShowServerPing)
+            if (!settings.HasDisplayData)
             {
                 RemoveOverlay();
                 return;
@@ -332,7 +331,6 @@ namespace ShowPing
             placement?.UpdateSettings(settings);
             overlay.ApplySettings(settings);
             overlay.SetNetworkState(snapshot, settings);
-            overlay.Visibility = Visibility.Visible;
             overlayPositionInitialized = false;
             SchedulePositionReflow(overlay, true);
             PositionOverlay(false);
@@ -359,7 +357,6 @@ namespace ShowPing
 
             overlay.ApplySettings(previewSettings);
             overlay.SetNetworkState(previewSnapshot, previewSettings, "EU");
-            overlay.Visibility = Visibility.Visible;
             if (placement != null)
                 placement.ForceMovable = true;
             PositionOverlay(false);
@@ -383,6 +380,7 @@ namespace ShowPing
             if (overlay == null)
                 return;
 
+            overlay.IsVisibleChanged -= OverlayVisibilityChanged;
             overlay.SizeChanged -= Overlay_SizeChanged;
             placement?.Dispose();
             placement = null;
@@ -391,6 +389,11 @@ namespace ShowPing
             overlayCanvas = null;
             overlay = null;
             overlayPositionInitialized = false;
+        }
+
+        private void OverlayVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            placement?.UpdateGrip();
         }
 
         private void Overlay_SizeChanged(object sender, SizeChangedEventArgs e)

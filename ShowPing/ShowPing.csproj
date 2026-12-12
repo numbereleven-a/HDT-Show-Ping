@@ -55,6 +55,11 @@
     <Reference Include="WindowsBase" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Images\Coffee.png"><LogicalName>Coffee.png</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Images\GitHub.png"><LogicalName>GitHub.png</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Images\Boosty.png"><LogicalName>Boosty.png</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Images\TON.png"><LogicalName>TON.png</LogicalName></EmbeddedResource>
+    <Compile Include="AboutWindow.cs" />
     <Compile Include="NetworkMonitor.cs" />
     <Compile Include="NetworkOverlayControl.cs" />
     <Compile Include="OverlayPlacementController.cs" />
