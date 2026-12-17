@@ -19,6 +19,7 @@ namespace ShowPing
         private bool suppressSettingsWindowClose;
         private bool previewActive;
         private ShowPingSettings previewSettings;
+        private ShowPingSettings PositionSettings => previewSettings ?? settings;
         private DispatcherTimer previewTimer;
         private int previewFailureIndex;
         private bool overlayPositionInitialized;
@@ -59,9 +60,6 @@ namespace ShowPing
         public void OnUnload()
         {
             CleanupRuntime();
-
-            if (settings != null)
-                SettingsStore.Save(settings);
             MenuItem = null;
         }
 
@@ -121,7 +119,6 @@ namespace ShowPing
                 Version,
                 nextSettings =>
                 {
-                    CopyOverlayPosition(settings, nextSettings);
                     settings = nextSettings;
                     ApplySettings(true);
                 },
@@ -142,11 +139,8 @@ namespace ShowPing
                     return;
                 }
 
-                var positionedSettings = settings;
                 StopPreview(false);
-                var selectedSettings = window.ResultSettings;
-                CopyOverlayPosition(positionedSettings, selectedSettings);
-                settings = selectedSettings;
+                settings = window.ResultSettings;
                 ApplySettings(true);
             };
             window.Show();
@@ -199,10 +193,7 @@ namespace ShowPing
             monitor?.ApplySettings(settings);
             if (previewActive)
             {
-                previewSettings = settings.Clone();
-                previewSettings.Normalize();
                 EnsureOverlay(true);
-                placement?.UpdateSettings(settings);
                 if (reflowPosition)
                     overlayPositionInitialized = false;
                 RenderPreview();
@@ -274,7 +265,7 @@ namespace ShowPing
             canvas.Children.Add(overlay);
             Panel.SetZIndex(overlay, 1000);
             overlayCanvas = canvas;
-            placement = new OverlayPlacementController(overlay, settings, () => SettingsStore.Save(settings), canvas);
+            placement = new OverlayPlacementController(overlay, PositionSettings, SaveOverlayPosition, canvas);
             PositionOverlay(false);
             SchedulePositionReflow(overlay, true);
         }
@@ -282,14 +273,13 @@ namespace ShowPing
         private void StartPreview(ShowPingSettings nextSettings)
         {
             var wasActive = previewActive;
-            previewSettings = nextSettings.Clone();
-            previewSettings.Normalize();
+            previewSettings = nextSettings;
             previewActive = true;
             if (!wasActive)
                 previewFailureIndex = 0;
 
             EnsureOverlay(true);
-            placement?.UpdateSettings(settings);
+            placement?.UpdateSettings(previewSettings);
             if (placement != null)
                 placement.ForceMovable = true;
             overlayPositionInitialized = false;
@@ -363,16 +353,21 @@ namespace ShowPing
             SchedulePositionReflow(overlay, true);
         }
 
-        private static void CopyOverlayPosition(ShowPingSettings source, ShowPingSettings destination)
+        private void SaveOverlayPosition()
         {
-            if (source == null || destination == null || !source.NetworkOverlayManualPosition)
+            if (previewActive)
+                return;
+
+            SettingsStore.Save(settings);
+            var destination = settingsWindow?.ResultSettings;
+            if (destination == null)
                 return;
 
             destination.NetworkOverlayManualPosition = true;
-            destination.NetworkOverlayLeft = source.NetworkOverlayLeft;
-            destination.NetworkOverlayTop = source.NetworkOverlayTop;
-            destination.NetworkOverlayWidth = source.NetworkOverlayWidth;
-            destination.NetworkOverlayHeight = source.NetworkOverlayHeight;
+            destination.NetworkOverlayLeft = settings.NetworkOverlayLeft;
+            destination.NetworkOverlayTop = settings.NetworkOverlayTop;
+            destination.PositionCanvasWidth = settings.PositionCanvasWidth;
+            destination.PositionCanvasHeight = settings.PositionCanvasHeight;
         }
 
         private void RemoveOverlay()
@@ -401,22 +396,9 @@ namespace ShowPing
             if (!ReferenceEquals(sender, overlay) || settings == null || placement?.IsMoving == true)
                 return;
 
-            var canvas = overlayCanvas ?? TryGetOverlayCanvas();
-            if (canvas == null || canvas.ActualWidth <= 0 || canvas.ActualHeight <= 0)
-                return;
-
-            if (settings.NetworkOverlayManualPosition)
-            {
-                var savedLeft = settings.NetworkOverlayLeft;
-                var savedTop = settings.NetworkOverlayTop;
-                ClampToCanvas(ref savedLeft, ref savedTop);
-                SetOverlayPosition(savedLeft, savedTop);
-                overlayPositionInitialized = true;
-            }
-            else
-            {
-                placement?.UpdateGrip();
-            }
+            if (PositionSettings.NetworkOverlayManualPosition)
+                overlayPositionInitialized = false;
+            PositionOverlay(false);
         }
 
         private void Monitor_SnapshotChanged(NetworkSnapshot nextSnapshot)
@@ -460,10 +442,19 @@ namespace ShowPing
                 return;
             }
 
-            if (settings.NetworkOverlayManualPosition && !force)
+            var position = PositionSettings;
+            if (position.NetworkOverlayManualPosition && !force)
             {
-                var savedLeft = settings.NetworkOverlayLeft;
-                var savedTop = settings.NetworkOverlayTop;
+                // Older settings only stored the absolute position.
+                if (position.PositionCanvasWidth <= 0 || position.PositionCanvasHeight <= 0)
+                {
+                    position.PositionCanvasWidth = canvasWidth;
+                    position.PositionCanvasHeight = canvasHeight;
+                    SaveOverlayPosition();
+                }
+
+                var savedLeft = position.NetworkOverlayLeft * (canvasWidth / position.PositionCanvasWidth);
+                var savedTop = position.NetworkOverlayTop * (canvasHeight / position.PositionCanvasHeight);
                 ClampToCanvas(ref savedLeft, ref savedTop);
                 SetOverlayPosition(savedLeft, savedTop);
                 overlayPositionInitialized = true;

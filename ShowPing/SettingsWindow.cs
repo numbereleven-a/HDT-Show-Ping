@@ -529,7 +529,7 @@ namespace ShowPing
 
             ReadSettingsFromUi();
             previewActive = true;
-            previewSettings(ResultSettings.Clone());
+            previewSettings(ResultSettings);
             previewButton.Content = "Stop preview";
             statusTextBlock.Text = "Preview is movable. Failure states change automatically.";
         }
@@ -667,7 +667,7 @@ namespace ShowPing
                 return;
 
             ReadSettingsFromUi();
-            previewSettings(ResultSettings.Clone());
+            previewSettings(ResultSettings);
         }
 
         private void UpdateScaleValueText()

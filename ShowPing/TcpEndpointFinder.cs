@@ -29,16 +29,11 @@ namespace ShowPing
                 return false;
 
             var connections = GetTcpConnections()
-                .Where(x => pids.Contains(x.OwningProcess))
-                .ToList();
-
-            var filteredConnections = connections
-                .Where(x => IsUsefulRemoteAddress(x.Address))
+                .Where(x => pids.Contains(x.OwningProcess) && IsUsefulRemoteAddress(x.Address))
                 .ToList();
 
             EndpointCandidate selected;
-            if (!TrySelectEndpoint(filteredConnections, out selected)
-                && !TrySelectEndpoint(connections, out selected))
+            if (!TrySelectEndpoint(connections, out selected))
                 return false;
 
             address = selected.Address.ToString();
@@ -66,7 +61,7 @@ namespace ShowPing
 
             selected = candidates[0];
             if (candidates.Count > 1)
-                LogInfoThrottled("ShowPing endpoint multiple candidates, selected fallback: " + FormatCandidates(candidates));
+                LogInfoThrottled("ShowPing selected fallback from " + candidates.Count + " endpoint candidates.");
 
             return true;
         }
@@ -181,11 +176,6 @@ namespace ShowPing
             public IPAddress Address { get; }
             public ushort Port { get; }
             public uint OwningProcess { get; }
-        }
-
-        private static string FormatCandidates(IEnumerable<EndpointCandidate> candidates)
-        {
-            return string.Join(", ", candidates.Select(x => x.Address + ":" + x.Port));
         }
 
         private static void LogInfoThrottled(string message)

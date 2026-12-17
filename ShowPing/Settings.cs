@@ -26,6 +26,8 @@ namespace ShowPing
         public int CheckIntervalSeconds { get; set; } = 3;
         public double NetworkOverlayLeft { get; set; } = 100;
         public double NetworkOverlayTop { get; set; } = 100;
+        public double PositionCanvasWidth { get; set; }
+        public double PositionCanvasHeight { get; set; }
         public double NetworkOverlayWidth { get; set; } = 106;
         public double NetworkOverlayHeight { get; set; } = 36;
 
@@ -48,6 +50,8 @@ namespace ShowPing
                 CheckIntervalSeconds = CheckIntervalSeconds,
                 NetworkOverlayLeft = NetworkOverlayLeft,
                 NetworkOverlayTop = NetworkOverlayTop,
+                PositionCanvasWidth = PositionCanvasWidth,
+                PositionCanvasHeight = PositionCanvasHeight,
                 NetworkOverlayWidth = NetworkOverlayWidth,
                 NetworkOverlayHeight = NetworkOverlayHeight
             };
@@ -85,6 +89,9 @@ namespace ShowPing
                 NetworkOverlayLeft = 0;
             if (NetworkOverlayTop < 0)
                 NetworkOverlayTop = 0;
+            if (!(PositionCanvasWidth > 0 && PositionCanvasWidth < double.PositiveInfinity
+                && PositionCanvasHeight > 0 && PositionCanvasHeight < double.PositiveInfinity))
+                PositionCanvasWidth = PositionCanvasHeight = 0;
         }
     }
 

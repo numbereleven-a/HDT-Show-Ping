@@ -159,6 +159,8 @@ namespace ShowPing
 
             settings.NetworkOverlayLeft = finalLeft;
             settings.NetworkOverlayTop = finalTop;
+            settings.PositionCanvasWidth = canvas.ActualWidth;
+            settings.PositionCanvasHeight = canvas.ActualHeight;
             settings.NetworkOverlayManualPosition = true;
             saveSettings();
         }
